@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from typing import Mapping
 
 from ..agents.output_parser import parse_comments
-from ..agents.protocol import AgentBackend, AgentEvent, AgentRequest, CancellationToken
+from ..agents.protocol import AbortRunError, AgentBackend, AgentEvent, AgentRequest, CancellationToken
+from ..agents.retry import run_with_retries
 from .invocations import AgentInvocation
 from ..config import RunConfig
 from .contracts import CommentsEnvelope
@@ -41,24 +42,46 @@ class PassScheduler:
 
     async def _fan_out(self, prompts: Mapping[str, str | AgentInvocation], personas: tuple[str, ...]) -> dict[str, list[dict]]:
         semaphore = asyncio.Semaphore(self.config.max_concurrency)
+        abort_error: AbortRunError | None = None
+        tasks: list[asyncio.Task[tuple[str, list[dict]]]] = []
 
         async def one(persona: str) -> tuple[str, list[dict]]:
+            nonlocal abort_error
             if persona not in prompts:
                 raise SchedulerError(f"missing prompt for {persona}")
             async with semaphore:
+                if abort_error is not None:
+                    raise asyncio.CancelledError
                 value = prompts[persona]
                 request = AgentRequest.from_invocation(value) if isinstance(value, AgentInvocation) else AgentRequest(
                     role="persona", instructions=f"Review only the {persona} persona scope and return the pass-contract JSON array.",
                     input_text=value, output_schema=CommentsEnvelope, model=self.config.review_model,
                     timeout_seconds=self.config.timeout_seconds, persona=persona,
                 )
-                response = await self._call(request, stage="persona", persona=persona)
+                try:
+                    response = await self._call(request, stage="persona", persona=persona)
+                except AbortRunError as exc:
+                    if abort_error is None:
+                        abort_error = exc
+                    # Cancel sibling running and queued tasks before releasing the
+                    # semaphore so queued personas do not start new requests.
+                    current = asyncio.current_task()
+                    for sibling in tasks:
+                        if sibling is not current and not sibling.done():
+                            sibling.cancel()
+                    raise
                 if self.logger is not None:
                     self.logger.agent_artifact(stage="persona", persona=persona, agent_run_id=response.agent_run_id, value=response.raw_output or response.value)
                 comments = parse_comments(response.value)
                 return persona, [comment.model_dump(exclude_none=True) for comment in comments]
 
-        results = await asyncio.gather(*(one(persona) for persona in personas), return_exceptions=True)
+        tasks = [asyncio.create_task(one(persona)) for persona in personas]
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+        if abort_error is not None:
+            raise abort_error
+        cancelled = [result for result in results if isinstance(result, asyncio.CancelledError)]
+        if cancelled:
+            raise cancelled[0]
         errors = [result for result in results if isinstance(result, Exception)]
         if errors:
             raise SchedulerError("; ".join(str(error) for error in errors))
@@ -89,22 +112,20 @@ class PassScheduler:
             result[comment.persona].append(comment.model_dump(exclude_none=True))
         return result
 
-    async def _call(self, request: AgentRequest, *, stage: str, persona: str | None):
-        cancellation = CancellationToken()
+    async def _call(
+        self,
+        request: AgentRequest,
+        *,
+        stage: str,
+        persona: str | None,
+    ):
+        token = CancellationToken()
 
         def sink(event: AgentEvent) -> None:
             if self.logger is not None:
                 self.logger.agent(event.event_type, stage=stage, persona=persona, agent_run_id=event.agent_run_id, tool_name=event.tool_name, input_sha256=event.input_sha256, output_sha256=event.output_sha256, usage=dict(event.usage), status=event.status, **dict(event.data))
 
-        error: Exception | None = None
-        for attempt in range(self.config.retries + 1):
-            try:
-                return await self.backend.run(request, event_sink=sink, cancellation=cancellation)
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                error = exc
-                if attempt < self.config.retries:
-                    await asyncio.sleep(min(2.0, 0.1 * (2**attempt)))
-        assert error is not None
-        raise error
+        return await run_with_retries(
+            lambda: self.backend.run(request, event_sink=sink, cancellation=token),
+            self.config.retries,
+        )

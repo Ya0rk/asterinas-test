@@ -156,6 +156,14 @@ class CancellationToken:
             raise asyncio.CancelledError
 
 
+class AbortRunError(RuntimeError):
+    """A fatal run-level error that aborts all remaining work without retry."""
+
+    def __init__(self, message: str, *, code: str = "ABORT_RUN") -> None:
+        super().__init__(message)
+        self.code = code
+
+
 class EventSink(Protocol):
     def __call__(self, event: AgentEvent) -> None: ...
 

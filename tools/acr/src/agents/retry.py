@@ -6,6 +6,8 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from typing import TypeVar
 
+from .protocol import AbortRunError
+
 
 T = TypeVar("T")
 
@@ -17,9 +19,11 @@ async def run_with_retries(operation: Callable[[], Awaitable[T]], retries: int) 
     for attempt in range(retries + 1):
         try:
             return await operation()
-        except asyncio.CancelledError:
+        except (asyncio.CancelledError, AbortRunError):
             raise
         except Exception as exc:
+            if getattr(exc, "retryable", True) is False:
+                raise
             error = exc
             if attempt < retries:
                 await asyncio.sleep(min(2.0, 0.1 * (2**attempt)))

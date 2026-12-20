@@ -104,6 +104,7 @@ class ProviderConfig:
     # Fixed for users; tests point them at isolated variables.
     api_key_env: str = "ACR_API_KEY"
     base_url_env: str = "ACR_BASE_URL"
+    adapter_source: str = field(default="default", compare=False, repr=False)
 
     @property
     def api_key(self) -> str | None:
@@ -178,8 +179,19 @@ class RunConfig:
             raise ConfigError("agent.postprocess.model must not be empty")
         if self.backend == "openai-agents" and self.wire_api not in {"responses", "chat_completions"}:
             raise ConfigError("openai.wire_api must be responses or chat_completions")
-        if self.backend == "openai-agents" and self.provider.adapter not in {"openai", "any-llm"}:
+        if self.backend == "openai-agents" and self.provider.adapter not in {"openai", "any-llm", "chatgpt"}:
             raise ConfigError(f"unsupported openai.adapter: {self.provider.adapter}")
+        if self.backend == "openai-agents" and self.provider.adapter == "chatgpt":
+            if self.wire_api != "responses":
+                raise ConfigError(
+                    'openai.adapter = "chatgpt" requires openai.wire_api = "responses" '
+                    "(update openai.wire_api in the config file or ACR_OPENAI_WIRE_API)"
+                )
+            if not self.stream:
+                raise ConfigError(
+                    'openai.adapter = "chatgpt" requires openai.stream = true '
+                    "(update openai.stream in the config file or ACR_OPENAI_STREAM)"
+                )
         if not self.provider.api_key_env.strip():
             raise ConfigError("provider api_key_env must not be empty")
         if not self.provider.base_url_env.strip():
@@ -398,18 +410,25 @@ def load_config(path: str | Path | None = None, *, overrides: Mapping[str, Any] 
     profile = _flatten(_read_toml(config_path, required=True), config_path)
 
     resolved: dict[str, Any] = {}
+    adapter_source = "default"
     for setting in _SETTINGS:
         if setting.key in overrides:
             value = _parse(setting, overrides[setting.key], f"override {setting.key}")
+            source = "override"
         elif setting.env is not None and setting.env in os.environ:
             value = _parse(setting, os.environ[setting.env], setting.env)
+            source = "env"
         elif setting.key in profile:
             value = _parse(setting, profile[setting.key], f"{config_path}: {setting.key}")
+            source = "profile"
         else:
             continue
         resolved[setting.target] = value
+        if setting.key == "openai.adapter":
+            adapter_source = source
 
     provider = {key.removeprefix("provider."): value for key, value in resolved.items() if key.startswith("provider.")}
+    provider["adapter_source"] = adapter_source
     pi = {key.removeprefix("pi."): value for key, value in resolved.items() if key.startswith("pi.")}
     top = {key: value for key, value in resolved.items() if "." not in key}
     return RunConfig(

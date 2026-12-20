@@ -4,26 +4,67 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 
 class OpenAIAgentError(RuntimeError):
     """An SDK/provider failure that should fail the current stage."""
 
+    def __init__(
+        self,
+        message: str,
+        *,
+        retryable: bool = True,
+        code: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.retryable = retryable
+        self.code = code
 
-def _http_error_type(error: Exception) -> str | None:
-    current: Exception | None = error
+
+@dataclass(frozen=True)
+class ProviderErrorInfo:
+    status_code: int | None = None
+    code: str | None = None
+    error_type: str | None = None
+    param: str | None = None
+    request_id: str | None = None
+
+    @classmethod
+    def from_payload(cls, payload: Any, **kwargs: Any) -> ProviderErrorInfo:
+        """Use only structured identifiers, never raw messages or request bodies."""
+        if not isinstance(payload, Mapping):
+            payload = {}
+        nested = payload.get("error") or payload.get("detail")
+        if isinstance(nested, Mapping):
+            payload = {**payload, **nested}
+
+        def field(name: str) -> str | None:
+            value = payload.get(name)
+            return value if isinstance(value, str) else None
+
+        return cls(code=field("code") or field("error"), error_type=field("type"), param=field("param"), **kwargs)
+
+
+def extract_http_error_info(error: Exception) -> ProviderErrorInfo:
+    """Find the SDK status error even when the runner wrapped it."""
+    current: BaseException | None = error
     seen: set[int] = set()
     while current is not None and id(current) not in seen:
         seen.add(id(current))
+        status = getattr(current, "status_code", None)
         body = getattr(current, "body", None)
-        if isinstance(body, Mapping):
-            payload = body.get("error", body)
-            if isinstance(payload, Mapping) and isinstance(payload.get("type"), str):
-                return payload["type"]
-        next_error = current.__cause__ or current.__context__
-        current = next_error if isinstance(next_error, Exception) else None
-    return None
+        if status is not None or body is not None:
+            return ProviderErrorInfo.from_payload(
+                body, status_code=status, request_id=getattr(current, "request_id", None),
+            )
+        current = current.__cause__ or current.__context__
+    return ProviderErrorInfo()
+
+
+def _http_error_type(error: Exception) -> str | None:
+    return extract_http_error_info(error).error_type
 
 
 def _dump(value: Any) -> str:

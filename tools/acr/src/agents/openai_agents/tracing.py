@@ -52,7 +52,7 @@ def _jsonable(value: Any) -> Any:
     return str(value)
 
 
-def _span_data(span: Any) -> dict[str, Any]:
+def _span_data(span: Any, *, include_sensitive_content: bool = True) -> dict[str, Any]:
     data = getattr(span, "span_data", None)
     exported = data.export() if data is not None and hasattr(data, "export") else data
     value = _jsonable(exported)
@@ -60,7 +60,7 @@ def _span_data(span: Any) -> dict[str, Any]:
     # In SDK 0.22 ResponseSpanData.export() deliberately emits only ID/usage.
     # Custom processors can still access the input and full Pydantic Response
     # held by the span, which are required for a complete local audit trail.
-    if result.get("type") == "response" and data is not None:
+    if include_sensitive_content and result.get("type") == "response" and data is not None:
         result["input"] = _jsonable(getattr(data, "input", None))
         result["response"] = _jsonable(getattr(data, "response", None))
     return result
@@ -81,8 +81,9 @@ def _span_context(span: Any, inherited: dict[str, str] | None = None) -> dict[st
 class LocalTraceProcessor:
     """Write SDK traces and spans to the run's local JSONL files."""
 
-    def __init__(self, logger: EventLogger):
+    def __init__(self, logger: EventLogger, *, include_sensitive_content: bool = True):
         self.logger = logger
+        self.include_sensitive_content = include_sensitive_content
         self._span_contexts: dict[str, dict[str, str]] = {}
 
     def on_trace_start(self, trace: Any) -> None:
@@ -117,7 +118,7 @@ class LocalTraceProcessor:
             span_id=span_id,
             parent_id=parent_id,
             started_at=getattr(span, "started_at", None),
-            span_data=_span_data(span),
+            span_data=_span_data(span, include_sensitive_content=self.include_sensitive_content),
             **context,
         )
 
@@ -126,7 +127,9 @@ class LocalTraceProcessor:
         context = self._span_contexts.get(span_id, {})
         exported = _jsonable(span.export()) or {}
         if isinstance(exported, dict):
-            exported["span_data"] = _span_data(span)
+            if not self.include_sensitive_content:
+                exported.pop("error", None)
+            exported["span_data"] = _span_data(span, include_sensitive_content=self.include_sensitive_content)
         self.logger.sdk_trace(
             "sdk.span.completed",
             trace_id=getattr(span, "trace_id", None),
@@ -172,7 +175,10 @@ def sdk_trace_context(
         yield
         return
 
-    processor = LocalTraceProcessor(logger)
+    processor = LocalTraceProcessor(
+        logger,
+        include_sensitive_content=config.provider.adapter != "chatgpt",
+    )
     token = _LOCAL_TRACE_ACTIVE.set(True)
     set_trace_processors([processor])
     set_tracing_disabled(False)

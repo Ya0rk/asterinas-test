@@ -13,7 +13,7 @@ PYTHON_BIN="${ACR_PYTHON:-python3}"
 # package; otherwise use the Git checkout that owns this run.sh. Callers can
 # still select a different trusted snapshot explicitly.
 GUIDELINE_REL="book/src/to-contribute/coding-guidelines"
-if [[ -z "${ACR_GUIDELINE_ROOT:-}" ]]; then
+if [[ "${1:-}" != "auth" && -z "${ACR_GUIDELINE_ROOT:-}" ]]; then
     if [[ -d "$HERE/guideline-root/$GUIDELINE_REL" ]]; then
         export ACR_GUIDELINE_ROOT="$HERE/guideline-root"
     elif SOURCE_ROOT="$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null)" \

@@ -17,8 +17,20 @@ from .state import GMT8
 
 
 _SECRET_KEY = re.compile(
-    r"api[_-]?key|authorization|(?:access|refresh|auth|bearer)[_-]?token|"
-    r"client[_-]?secret|password|credentials?|(?:^|[_-])token$|(?:^|[_-])secret$",
+    r"api[_-]?key|authorization|(?:access|refresh|auth|bearer|id)[_-]?token|"
+    r"id[_-]?token[_-]?hint|code[_-]?verifier|"
+    r"client[_-]?secret|password|credentials?|cookie|(?:^|[_-])token$|(?:^|[_-])secret$",
+    re.IGNORECASE,
+)
+_BEARER_VALUE = re.compile(r"\bBearer\s+[A-Za-z0-9._~+/=-]{8,}", re.IGNORECASE)
+_JWT_VALUE = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b")
+_AUTH_QUERY = re.compile(
+    r"(?P<prefix>(?:https?://(?:127\.0\.0\.1|localhost)(?::\d+)?/auth/(?:callback|start/[^\s?#]+)|"
+    r"https://auth\.openai\.com/[^\s?#]+))\?[^\s\"'<>]+",
+    re.IGNORECASE,
+)
+_SENSITIVE_QUERY_PARAM = re.compile(
+    r"([?&](?:code|state|nonce|id_token_hint|access_token|refresh_token|code_verifier)=)[^&\s\"'<>]+",
     re.IGNORECASE,
 )
 
@@ -39,8 +51,12 @@ def _redact(value: Any, *, max_string_length: int = 4096) -> Any:
         # Replace values from all credential-like environment variables, plus
         # endpoints, which may embed a relay token.
         for key, secret in os.environ.items():
-            if secret and (_SECRET_KEY.search(key) or key in {"ACR_BASE_URL", "OPENAI_BASE_URL", "OPENAI_API_BASE"}):
+            if secret and (_SECRET_KEY.search(key) or key in {"ACR_BASE_URL", "OPENAI_BASE_URL", "OPENAI_API_BASE", "OPENAI_CUSTOM_HEADERS"}):
                 value = value.replace(secret, "[REDACTED]")
+        value = _BEARER_VALUE.sub("Bearer [REDACTED]", value)
+        value = _JWT_VALUE.sub("[REDACTED]", value)
+        value = _AUTH_QUERY.sub(r"\g<prefix>?[REDACTED]", value)
+        value = _SENSITIVE_QUERY_PARAM.sub(r"\1[REDACTED]", value)
         if len(value) > max_string_length:
             return f"[omitted sha256={hashlib.sha256(value.encode()).hexdigest()} length={len(value)}]"
     return value

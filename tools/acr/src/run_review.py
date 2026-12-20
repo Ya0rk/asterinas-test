@@ -12,11 +12,16 @@ from .core.orchestrator import run_review
 
 
 def main(argv: list[str] | None = None) -> int:
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    if raw_argv and raw_argv[0] == "auth":
+        from .agents.openai_agents.chatgpt_auth import auth_main
+
+        return auth_main(raw_argv[1:])
     parser = argparse.ArgumentParser(description="Run Aster Code Review")
     parser.add_argument("raw_args", nargs="+", help="review interface tokens; output is last positional")
     parser.add_argument("--config", type=Path, default=None)
     parser.add_argument("--per-persona-context", choices=("auto", "yes", "no"), default=None)
-    args, passthrough = parser.parse_known_args(argv)
+    args, passthrough = parser.parse_known_args(raw_argv)
     # Interface flags such as --overwrite belong to the raw review argument
     # grammar. argparse only owns the process-level options above, which
     # override the environment and the profile.

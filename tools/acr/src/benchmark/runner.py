@@ -28,7 +28,7 @@ from pydantic import (
     model_validator,
 )
 
-from ..config import RunConfig, load_config
+from ..config import ConfigError, RunConfig, load_config
 from ..agents.backend_factory import close_backend, create_backend
 from ..core.orchestrator import run_review
 from ..core.console import print_artifact
@@ -488,7 +488,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             print_artifact("Grader log", grader_logger.main_path)
             print_artifact("Grader SDK trace", grader_logger.sdk_trace_path)
-    except (BenchmarkError, OSError, RuntimeError) as exc:
+    except (BenchmarkError, ConfigError, OSError, RuntimeError) as exc:
         print(f"acr benchmark: {exc}", file=__import__("sys").stderr)
         return 2
     return 0
