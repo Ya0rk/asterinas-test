@@ -275,6 +275,7 @@ def login(
             raise ChatGPTAuthError(f"ChatGPT sign-in failed during token exchange (HTTP {response.status_code}).")
         issued = existing.model_copy(update={"client_id": client_id, "nonce": nonce})
         record = _validate_identity(client, _apply_tokens(issued, response, login=True), login=True)
+        record = record.model_copy(update={"reauth_required": False})
 
     # Do not overwrite a login or logout that raced the browser round trip.
     with store.locked():

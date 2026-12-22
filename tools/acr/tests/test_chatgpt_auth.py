@@ -299,6 +299,16 @@ class ChatGPTAuthTests(unittest.TestCase):
             asyncio.run(session.access_token())
         self.assertEqual(len(self.requests), count)
 
+        self.grant = {"sub": "other-user"}
+        with self.assertRaisesRegex(ChatGPTAuthError, "identity verification failed"):
+            self.sign_in()
+        self.assertTrue(self.store.load().reauth_required)
+
+        self.grant = {}
+        self.tokens["access_token"] = "new-access"
+        self.assertFalse(self.sign_in().reauth_required)
+        self.assertEqual(asyncio.run(ChatGPTSession(self.store).access_token()), "new-access")
+
     def test_connection_failure_retries_before_send_then_preserves_session(self):
         self.save_session()
         previous = self.store.load()
