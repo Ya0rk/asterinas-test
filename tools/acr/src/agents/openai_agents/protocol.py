@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -32,7 +33,9 @@ class ProviderErrorInfo:
     request_id: str | None = None
 
     @classmethod
-    def from_payload(cls, payload: Any, **kwargs: Any) -> ProviderErrorInfo:
+    def from_payload(
+        cls, payload: Any, *, status_code: int | None = None, request_id: object = None,
+    ) -> ProviderErrorInfo:
         """Use only structured identifiers, never raw messages or request bodies."""
         if not isinstance(payload, Mapping):
             payload = {}
@@ -40,11 +43,18 @@ class ProviderErrorInfo:
         if isinstance(nested, Mapping):
             payload = {**payload, **nested}
 
-        def field(name: str) -> str | None:
-            value = payload.get(name)
-            return value if isinstance(value, str) else None
+        def identifier(value: object) -> str | None:
+            if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", value):
+                return value
+            return None
 
-        return cls(code=field("code") or field("error"), error_type=field("type"), param=field("param"), **kwargs)
+        return cls(
+            status_code=status_code,
+            code=identifier(payload.get("code")) or identifier(payload.get("error")),
+            error_type=identifier(payload.get("type")),
+            param=identifier(payload.get("param")),
+            request_id=identifier(request_id),
+        )
 
 
 def extract_http_error_info(error: Exception) -> ProviderErrorInfo:

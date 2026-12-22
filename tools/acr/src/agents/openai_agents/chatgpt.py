@@ -18,6 +18,12 @@ CHATGPT_TOOL_NAMESPACE_DESCRIPTION = (
     "Read-only Aster Code Review repository, git, and coding guideline tools."
 )
 QUOTA_EXCEEDED_ERROR_CODE = "subscription_sharing_usage_limit_exceeded"
+_NON_RETRYABLE_ERROR_CODES = {
+    QUOTA_EXCEEDED_ERROR_CODE,
+    "model_not_found",
+    "invalid_request_error",
+    "invalid_prompt",
+}
 
 
 def validate_chatgpt_environment() -> None:
@@ -120,7 +126,7 @@ def is_non_retryable_chatgpt_error(error: Exception) -> bool:
     if isinstance(error, AbortRunError):
         return True
     info = extract_http_error_info(error)
-    return info.code in {QUOTA_EXCEEDED_ERROR_CODE, "model_not_found"} or info.status_code in {400, 401, 403, 404}
+    return info.code in _NON_RETRYABLE_ERROR_CODES or info.status_code in {400, 401, 403, 404}
 
 
 def classify_chatgpt_error(
@@ -162,6 +168,9 @@ def classify_chatgpt_error(
         detail = info.code or type(error).__name__
     return OpenAIAgentError(
         f"ChatGPT request failed during {location}{status}. {detail}",
-        retryable=info.status_code in {None, 408, 409, 429, 500, 502, 503, 504} and info.code != "model_not_found",
+        retryable=(
+            info.code not in _NON_RETRYABLE_ERROR_CODES
+            and info.status_code in {None, 408, 409, 429, 500, 502, 503, 504}
+        ),
         code=info.code,
     )

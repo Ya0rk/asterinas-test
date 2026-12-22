@@ -21,7 +21,7 @@ from acr.agents.openai_agents.chatgpt import (
 )
 from acr.agents.openai_agents.chatgpt_auth import ChatGPTSession
 from acr.agents.openai_agents.chatgpt_store import PLAN_USAGE_SCOPE, ChatGPTAuthRecord, ChatGPTCredentialStore
-from acr.agents.openai_agents.protocol import OpenAIAgentError
+from acr.agents.openai_agents.protocol import OpenAIAgentError, ProviderErrorInfo
 from acr.agents.protocol import AbortRunError, AgentRequest, AgentResponse, CancellationToken
 from acr.agents.retry import run_with_retries
 from acr.benchmark import runner as benchmark_cli
@@ -30,6 +30,23 @@ from acr.config import ProviderConfig, RunConfig
 from acr.core.contracts import CommentsEnvelope
 from acr.core.scheduler import PassScheduler
 from .chatgpt_helpers import MockSession, mock_chatgpt_client, sse_bytes
+
+
+class ProviderErrorInfoTests(unittest.TestCase):
+    def test_only_bounded_identifiers_reach_error_details(self):
+        for value in ("private input", "code\n", "x" * 129, 42):
+            with self.subTest(value=value):
+                fields = dict.fromkeys(("code", "error", "type", "param"), value)
+                info = ProviderErrorInfo.from_payload({"error": fields}, status_code=400, request_id=value)
+                self.assertEqual(info, ProviderErrorInfo(status_code=400))
+
+        info = ProviderErrorInfo.from_payload(
+            {"error": "invalid_request_error", "type": "upstream_error", "param": "input.text"},
+            request_id="req-123",
+        )
+        self.assertEqual(info, ProviderErrorInfo(
+            code="invalid_request_error", error_type="upstream_error", param="input.text", request_id="req-123",
+        ))
 
 
 class ChatGPTQuotaAbortTests(unittest.TestCase):

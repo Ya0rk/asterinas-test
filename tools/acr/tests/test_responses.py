@@ -18,6 +18,7 @@ from acr.agents.openai_agents import OpenAIAgentsBackend, sdk_trace_context
 from acr.agents.openai_agents.protocol import OpenAIAgentError
 from acr.agents.openai_agents.responses import normalize_responses_input
 from acr.agents.protocol import AgentRequest, CancellationToken
+from acr.agents.retry import run_with_retries
 from acr.config import ProviderConfig, RunConfig
 from acr.core.contracts import (
     CommentsEnvelope,
@@ -492,6 +493,40 @@ class ChatGPTResponsesProtocolTests(unittest.TestCase):
         self.assertFalse(ctx.exception.retryable)
         self.assertIn("agent.persona_review.model", str(ctx.exception))
         self.assertIn("req_404", str(ctx.exception))
+
+    def test_chatgpt_retries_transient_errors_but_not_invalid_requests(self):
+        config = RunConfig(
+            provider=ProviderConfig(adapter="chatgpt"), tracing_enabled=False,
+            model_retries=1, model_retry_initial_delay=0, retries=2,
+        )
+        request = AgentRequest("persona", "Review.", "code", CommentsEnvelope, model="m")
+        for kind, code, expected_calls in (
+            ("error", "invalid_request_error", 1),
+            ("response.failed", "invalid_prompt", 1),
+            ("response.failed", "server_error", 3),
+            ("http", "invalid_request_error", 1),
+        ):
+            with self.subTest(kind=kind, code=code):
+                error = {"code": code, "message": "Request failed"}
+
+                def handler(_request: httpx.Request) -> httpx.Response:
+                    if kind == "http":
+                        # The permanent error code takes precedence over a retryable status.
+                        return httpx.Response(503, json={"error": error})
+                    event = {"type": kind, "sequence_number": 0}
+                    if kind == "error":
+                        event.update(error, param="input")
+                    else:
+                        event["response"] = {**_completed_response("resp_fail", []), "status": "failed", "error": error}
+                    return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=sse_bytes([event]))
+
+                send = Mock(side_effect=handler)
+                with patch.dict(os.environ, {}, clear=True), mock_chatgpt_client(send), redirect_stderr(io.StringIO()):
+                    backend = OpenAIAgentsBackend(config, chatgpt_session=MockSession())
+                    with self.assertRaises(OpenAIAgentError) as ctx:
+                        asyncio.run(run_with_retries(lambda: backend.run(request), config.retries))
+                self.assertEqual(ctx.exception.code, code)
+                self.assertEqual(send.call_count, expected_calls)
 
     def test_chatgpt_rejects_failed_incomplete_and_truncated_streams_and_handles_cancel(self):
         for case_name, content in (
