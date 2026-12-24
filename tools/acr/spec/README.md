@@ -55,9 +55,9 @@ Read the documents top-down; each assumes only those above it.
 | **Why?** | [Motivation and goals](motivation.md) | Why ACR exists, who it serves, and what it deliberately does not do. |
 | | [Related work](related_work.md) | How ACR differs from prior review systems. |
 | **What does it review against?** | [Coding guidelines](coding_guidelines.md) | Why the guidelines are organized by persona, and how a reviewer loads only the rules it needs. |
-| **What does a user see?** | [Interface and output](interface.md) | The command line, the two review modes, configuration, and the report format. |
+| **What does a user see?** | [Interface and output](interface.md) | Review commands, [ChatGPT authentication](interface.md#chatgpt-authentication), configuration, and the report format. |
 | **How does it work?** | [Execution model](execution_model.md) | The pipeline stages, persona activation, read-only tools, and what each run records. |
-| | [OpenAI Agents backend](openai_agents_backend.md) | How the `openai-agents` backend uses model APIs, SDK instructions, and direct function tools. |
+| | [OpenAI Agents backend](openai_agents_backend.md) | How to [sign in with ChatGPT](openai_agents_backend.md#sign-in-with-chatgpt) or use an API key, and how the SDK runs agents and tools. |
 | | [Pi backend](pi_backend.md) | How the `pi-agent` backend isolates each agent and keeps it read-only. |
 | | [Claude backend](claude_backend.md) | How the `claude-agent` backend inherits local Claude CLI configuration and uses ACR's tools. |
 | **How do we know it works?** | [Benchmark and evaluation](benchmark.md) | How recall is measured, how problems are sourced without leaking answers, and how to run it. |

@@ -18,16 +18,27 @@ so improvement to design and changes to guidelines are judged by evidence.
 You can run ACR from a shell, as below,
 or ask an agent to run it through the [`aster-code-review` skill](../../.agents/skills/aster-code-review/SKILL.md).
 
-1. Choose a backend and set it up:
+1. Choose a backend and set it up.
 
 | Backend | Setup | Details |
 |---|---|---|
-| `openai-agents` (default) | `export ACR_API_KEY=...` and, for a relay, `export ACR_BASE_URL=...`. | [OpenAI Agents backend](spec/openai_agents_backend.md#how-to-use-this-backend) |
+| `openai-agents` (default) | [Sign in with ChatGPT](spec/openai_agents_backend.md#sign-in-with-chatgpt) or set `ACR_API_KEY` and, for a relay, `ACR_BASE_URL`. | [OpenAI Agents backend](spec/openai_agents_backend.md#how-to-use-this-backend) |
 | `pi-agent` | Make sure your provider in Pi works. | [Pi backend](spec/pi_backend.md#how-to-use-this-backend) |
 | `claude-agent` | Make sure the local Claude CLI works. | [Claude backend](spec/claude_backend.md#how-to-use-this-backend) |
 
 2. Run ACR from the repository root.
-   Review the commits your branch added on top of `origin/main`:
+
+To review the latest commit with your ChatGPT plan, sign in once in a browser.
+The second command selects `chatgpt` for this review only.
+
+```sh
+tools/acr/run.sh auth login
+ACR_OPENAI_ADAPTER=chatgpt tools/acr/run.sh diff HEAD^ /tmp/acr-chatgpt.md
+```
+
+See [ChatGPT authentication](spec/interface.md#chatgpt-authentication) to check plan access or sign out.
+
+Use your configured adapter to review the commits your branch added on top of `origin/main`.
 
 ```sh
 tools/acr/run.sh diff origin/main /tmp/acr-review.md

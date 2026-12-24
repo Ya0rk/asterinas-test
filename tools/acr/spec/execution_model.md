@@ -35,8 +35,11 @@ resolve target ─► activate personas ─► build prompts                    
 | Summarize | Write the report summary. | Yes | [`core/summary.py`](../src/core/summary.py) |
 | Publish | Render and write the report, refusing to overwrite without `--overwrite`. | No | [`core/publish.py`](../src/core/publish.py) |
 
-Model-backed stages automatically retry failed agent runs
+Model-backed stages retry transient failures
 (see [Run limits](#run-limits)).
+Permanent errors skip retries.
+A run-wide error such as a [ChatGPT plan limit](openai_agents_backend.md#logs-and-cost)
+also cancels running and queued personas.
 If retries are exhausted, or a non-model stage fails,
 the run stops with an error and records which stage failed.
 Invalid model output is always an error;
@@ -178,7 +181,7 @@ Within an agent's directory:
 |---|---|
 | `events.jsonl` | Agent lifecycle, tool calls, and backend events. |
 | `transcript.jsonl` | Tool events and backend-supplied reply or progress events. |
-| `sdk-trace.jsonl` | OpenAI SDK spans, including model requests, responses, and SDK tool events, when tracing is enabled. |
+| `sdk-trace.jsonl` | OpenAI SDK spans for model requests and tool calls. [ChatGPT mode](openai_agents_backend.md#logs-and-cost) omits sensitive span content. |
 | `response-<agent-run-id>.json` | The agent's final structured result. |
 | `usage.json` | Reported token counts, cost, and timing. |
 
@@ -206,6 +209,6 @@ These limits are built in, not configurable:
 | Limit | Value |
 |---|---|
 | Agents running at once | At most 5. |
-| Runs of one agent | At most 3. A failed run or invalid output restarts the agent from scratch. |
+| Runs of one agent | At most 3. Each retry starts the agent from scratch. |
 | Time per agent run | No limit. |
 | Retries of one failed model request | Up to 6 within the same run, keeping its history (`openai-agents` only; Pi and Claude handle request retries in their own runtimes). |

@@ -20,6 +20,9 @@ tools/acr/run_benchmark.sh --problem 0002 --config tools/acr/tests/acr.fake.toml
 # Review with the default backend, then grade.
 tools/acr/run_benchmark.sh --problem 0002 --grade
 
+# Use your ChatGPT plan for both steps after signing in with tools/acr/run.sh auth login.
+ACR_OPENAI_ADAPTER=chatgpt tools/acr/run_benchmark.sh --problem 0002 --grade
+
 # Same with Pi.
 tools/acr/run_benchmark.sh --problem 0002 --config tools/acr/acr.pi.toml --grade
 
@@ -50,6 +53,8 @@ With `--grade`, the runner prints for each problem:
 ```
 
 and an overall recall when several problems are selected.
+If a [ChatGPT plan limit](openai_agents_backend.md#logs-and-cost) stops the benchmark,
+ACR keeps completed reports and skips overall recall.
 A run with the `fake` backend proves only that the pipeline works, not that reviews are good.
 
 ## Problem file

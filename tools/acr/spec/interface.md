@@ -1,7 +1,7 @@
 # Interface and Output
 
-This is the reference for everything a user of ACR touches:
-the command line, the two review modes, configuration, and the report.
+This page covers review commands, [ChatGPT authentication](#chatgpt-authentication),
+configuration, and the report.
 
 ## Command line
 
@@ -27,6 +27,32 @@ Examples:
 tools/acr/run.sh diff origin/main /tmp/review.md --overwrite
 tools/acr/run.sh --config tools/acr/acr.pi.toml files kernel/core/src/fs/file/mod.rs:1-20 /tmp/review.md
 ```
+
+## ChatGPT authentication
+
+The `auth` commands manage one local ChatGPT session.
+They run without loading a review profile or the Coding Guidelines.
+
+```text
+tools/acr/run.sh auth login [--no-browser] [--enable-plan]
+tools/acr/run.sh auth status
+tools/acr/run.sh auth logout
+```
+
+| Command or option | Effect |
+|---|---|
+| `auth login` | Opens a browser to sign in and request access to your ChatGPT plan. |
+| `--no-browser` | Prints a one-time link. Open it in a browser on the same machine and finish within five minutes. |
+| `--enable-plan` | Prompts for consent again. Use `tools/acr/run.sh auth login --enable-plan` if you signed in without plan access. |
+| `auth status` | Shows local sign-in, plan authorization, and token renewal status. Check [ChatGPT usage](https://chatgpt.com/settings/usage) for usage limits. |
+| `auth logout` | Clears local tokens, then tries to revoke the refresh token. If revocation is unconfirmed, disconnect ACR in ChatGPT settings. |
+
+Signing in saves the session without changing the selected adapter.
+To use it for one review, prefix the command with `ACR_OPENAI_ADAPTER=chatgpt`.
+For repeated use, [select `chatgpt` in your profile](openai_agents_backend.md#sign-in-with-chatgpt).
+
+Authentication commands exit with status 2 on error.
+`auth status` returns 0 even when signed out.
 
 ## Reviewing the current checkout
 
@@ -140,9 +166,9 @@ stream = true
 | `agent.log_root` | Directory for [run records](execution_model.md#run-records). | `$TMPDIR/aster-code-review` |
 | `agent.<stage>.model` | Model for the stage. Its format depends on the backend; see the backend's document. | `gpt-5.5` |
 | `agent.<stage>.effort` | Reasoning effort for the stage: `low`, `medium`, `high`, or `max`. | `high` for `persona_review`, `low` for `postprocess` |
-| `openai.adapter` | `openai` for the official OpenAI API, `any-llm` for third-party relays. | `openai` |
-| `openai.wire_api` | `responses` or `chat_completions`. | `responses` |
-| `openai.stream` | Use streaming requests. Set to `false` for non-streaming requests. | `true` |
+| `openai.adapter` | `chatgpt` for a ChatGPT plan, `openai` for an OpenAI API key, or `any-llm` for a relay. | `openai` (the reference profile selects `any-llm`) |
+| `openai.wire_api` | `responses` or `chat_completions`. The `chatgpt` adapter requires `responses`. | `responses` |
+| `openai.stream` | Use streaming requests. Required for `chatgpt`. | `true` |
 
 The two stages are independent: changing one stage's model or effort never changes the other.
 A backend reads only its own table; the [Pi backend](pi_backend.md#how-to-use-this-backend) has an optional `[pi]` table.
@@ -160,6 +186,7 @@ Every profile key except `agent.backend` can be overridden by an environment var
 | `agent.per_persona_context` | `ACR_PER_PERSONA_CONTEXT` |
 | `agent.persona_review.model` | `ACR_PERSONA_REVIEW_MODEL` |
 | `agent.postprocess.effort` | `ACR_POSTPROCESS_EFFORT` |
+| `openai.adapter` | `ACR_OPENAI_ADAPTER` |
 | `openai.wire_api` | `ACR_OPENAI_WIRE_API` |
 | `openai.stream` | `ACR_OPENAI_STREAM` |
 
@@ -168,17 +195,17 @@ A few variables control the process rather than a profile setting:
 | Variable | Effect |
 |---|---|
 | `ACR_PYTHON` | Python interpreter used by `run.sh`. Default: `python3`. |
-| `ACR_API_KEY`, `ACR_BASE_URL` | API key and endpoint for `openai-agents` (see [Credentials](#credentials)). |
+| `ACR_API_KEY`, `ACR_BASE_URL` | API key and endpoint for the `openai` and `any-llm` adapters (see [Credentials](#credentials)). |
 | `ACR_GUIDELINE_ROOT` | Copy of the Coding Guidelines to review against (see [Coding guidelines](coding_guidelines.md#which-copy-of-the-guidelines-is-used)). |
 
 ### Credentials
 
-Credentials are never stored in a profile, and ACR checks them itself before calling a model:
+Keep credentials out of profiles.
 
-- `openai-agents` reads the API key from `ACR_API_KEY` and the endpoint from `ACR_BASE_URL`,
-  and fails if the key is unset.
-  An unset endpoint means the official OpenAI API.
-  The names are fixed; if your key is stored elsewhere, copy it, e.g. `export ACR_API_KEY="$MY_KEY"`.
+- `openai-agents` uses the credentials for the selected adapter.
+  - `chatgpt` uses the [local ChatGPT session](#chatgpt-authentication) and ignores `ACR_API_KEY` and `ACR_BASE_URL`.
+  - `openai` and `any-llm` require `ACR_API_KEY`.
+    Set `ACR_BASE_URL` for a relay.
 - `pi-agent` uses Pi's own login and provider configuration.
 - `claude-agent` uses the local Claude CLI's authentication and connection settings.
 
